@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SlowDesk · backtests e insights</title>
+<style>
+:root{--bg:#0d0f14;--card:#151922;--line:#232938;--tx:#e6e9f0;--mut:#8b93a7;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b;--acc:#38bdf8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline}
+h1{margin:0;font-size:19px}h1 b{color:var(--acc)}.mut{color:var(--mut);font-size:12px}
+main{max-width:1200px;margin:auto;padding:14px 22px 40px;display:grid;gap:14px}
+.warn{background:#2a2110;border:1px solid #5b4514;color:#fcd34d;border-radius:10px;padding:10px 14px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.big{font-size:22px;font-weight:700}.pos{color:var(--ok)}.neg{color:var(--bad)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600}
+.g{background:#12361f;color:#4ade80}.r{background:#3b1518;color:#f87171}.y{background:#3a2c0b;color:#fbbf24}.b{background:#10303f;color:#7dd3fc}
+table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{color:var(--mut);font-weight:500;text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}td{padding:5px 8px;border-bottom:1px solid #1b2030;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.tabs button{background:#10131a;border:1px solid var(--line);color:var(--mut);padding:6px 14px;border-radius:8px;cursor:pointer;margin-right:6px;font-size:13px}
+.tabs button.on{color:#fff;border-color:var(--acc);background:#10303f}
+.legend span{display:inline-flex;align-items:center;gap:5px;margin:0 12px 4px 0;font-size:12px;cursor:pointer;color:var(--mut)}
+.legend i{width:12px;height:3px;border-radius:2px;display:inline-block}.legend .off{opacity:.3}
+ul{margin:6px 0 0;padding-left:18px}li{margin:3px 0}
+.why{color:var(--mut);font-size:11px;white-space:normal;text-align:left}
+</style></head><body>
+<header><h1>Slow<b>Desk</b> · backtests e insights</h1><div class="mut" id="gen"></div></header>
+<main>
+<div class="warn"><b>Isto não é aconselhamento financeiro nem promessa de lucro.</b> Backtests mostram o passado; o futuro pode ser diferente. Resultados "aprovados" significam apenas que a estratégia passou um crivo estatístico conservador, não que vá ganhar.</div>
+<div class="card"><h2>Hoje · postura de cada ativo</h2><div class="grid3" id="today"></div></div>
+<div class="card"><h2>Leitura do dia</h2><div id="narr"></div></div>
+<div class="card"><h2>Backtest por ativo</h2>
+  <div class="tabs" id="tabs" style="margin-bottom:10px"></div>
+  <div class="mut" id="periods" style="margin-bottom:8px"></div>
+  <div class="legend" id="legend"></div>
+  <svg id="eqc" viewBox="0 0 1000 300" width="100%"></svg>
+  <div class="mut" style="margin:6px 0">Capital (escala logarítmica, 1 = início) · custos 0,15%/lado · sinal no fecho de t, execução no fecho de t+1</div>
+  <svg id="ddc" viewBox="0 0 1000 150" width="100%"></svg>
+  <div class="mut" style="margin:6px 0 12px">Drawdown (queda desde o máximo)</div>
+  <table id="tbl"></table>
+</div>
+<div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+  <div class="card"><h2>Robustez · tendência SMA(N)</h2><table id="sens"></table><div class="mut" id="wf" style="margin-top:8px"></div></div>
+  <div class="card"><h2>Yields de stablecoins (baixo risco, não zero)</h2><table id="yl"></table>
+    <div class="mut" style="margin-top:8px">APY base de protocolos com TVL &gt; $300M (DefiLlama). Riscos: contrato, depeg, contraparte, regulação.</div></div>
+</div>
+<div class="card"><h2>Como ler isto</h2><ul>
+<li><b>Aprovada</b> = bate o Buy&amp;Hold em Sharpe nos dois períodos (antes e depois de 2022), reduz o drawdown no período recente, tem operações suficientes e funciona com parâmetros vizinhos.</li>
+<li>Testar várias estratégias aumenta a chance de acertar por sorte. Por isso o crivo é duro e o passo seguinte é <b>paper trading em tempo real</b>, não dinheiro.</li>
+<li>Estratégias de tendência não "adivinham": ficam em cash nas quedas longas e perdem parte das subidas rápidas. O benefício típico é menos drawdown, não mais retorno garantido.</li>
+<li>Cripto tem poucos ciclos históricos. 8 anos de dados são uma amostra pequena.</li></ul></div>
+</main>
+<script>
+const D=__DATA__;
+const $=id=>document.getElementById(id);
+const P=v=>v==null?"—":(v*100).toFixed(0)+"%";const P1=v=>v==null?"—":(v>=0?"+":"")+(v*100).toFixed(1)+"%";
+const COL={"Buy & Hold":"#94a3b8","Tendência SMA200":"#38bdf8","Tendência SMA100":"#22c55e","Cruzamento 50/200":"#a78bfa","Donchian 100/50":"#f59e0b","Tendência+Momentum":"#f472b6","Medo&Ganância":"#ef4444"};
+let cur=Object.keys(D.assets)[0],off=new Set(["Cruzamento 50/200","Medo&Ganância"]);
+$("gen").textContent="Gerado: "+D.generated;
+// hoje
+$("today").innerHTML=D.insights.map(a=>{const on=a.approved_long.length>0,has=a.approved.length>0;
+ return `<div class="card" style="background:#10131a"><div style="display:flex;justify-content:space-between"><b>${a.asset}</b><span class="pill ${!has?"y":on?"g":"b"}">${!has?"SEM VANTAGEM":on?"LONG":"CASH"}</span></div>
+ <div class="big">$${a.price.toLocaleString("en",{maximumFractionDigits:a.price<10?3:0})}</div>
+ <div class="mut">30d ${P1(a.r30)} · 90d ${P1(a.r90)} · vs SMA200 ${P1(a.vs_sma200)}<br>${P1(a.dd_ath)} do máximo · vol 30d ${P(a.vol30)} (perc. ${P(a.vol_pct)})</div>
+ <div style="margin-top:6px;font-size:12px">${has?"Aprovadas: "+a.approved.map(k=>`<span class="pill ${a.signals[k]?"g":"b"}">${k}: ${a.signals[k]?"long":"cash"}</span>`).join(" "):"Nenhuma estratégia passou o crivo neste ativo."}</div></div>`}).join("");
+const s=D.sentiment;
+$("narr").innerHTML=(D.llm?`<div style="white-space:pre-wrap;margin-bottom:10px">${D.llm}</div><div class="mut">Resumo gerado por IA a partir dos dados abaixo.</div><hr style="border-color:#232938">`:"")+
+ "<ul>"+D.narrative.map(x=>`<li>${x.replace(/^\s+/,"")}</li>`).join("")+"</ul>"+(s?`<div class="mut">Fear &amp; Greed ${s.now} · 7d ${s.avg7.toFixed(0)} · 30d ${s.avg30.toFixed(0)} · só ${(s.pct*100).toFixed(1)}% dos dias históricos foram mais baixos.</div>`:"");
+// tabs
+$("tabs").innerHTML=Object.keys(D.assets).map(k=>`<button data-k="${k}">${k}</button>`).join("");
+$("tabs").onclick=e=>{if(e.target.dataset.k){cur=e.target.dataset.k;draw()}};
+function chart(svg,H,series,log,fmtTop,fmtBot){
+ const W=1000,pl=46,pr=10,pt=8,pb=18;let all=[];series.forEach(s=>all.push(...s.v));
+ let lo=Math.min(...all),hi=Math.max(...all);const f=log?Math.log:(x=>x);if(log){lo=Math.max(lo,0.05)}
+ const y0=f(lo),y1=f(hi)||1,n=series[0].v.length,X=i=>pl+i/(n-1)*(W-pl-pr),Y=v=>H-pb-(f(Math.max(v,lo))-y0)/((y1-y0)||1)*(H-pt-pb);
+ let h=`<text x="2" y="${pt+8}" fill="#8b93a7" font-size="11">${fmtTop(hi)}</text><text x="2" y="${H-pb}" fill="#8b93a7" font-size="11">${fmtBot(lo)}</text>`;
+ if(log)for(let g=Math.ceil(Math.log10(lo));g<=Math.log10(hi);g++){const v=Math.pow(10,g);h+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#232938"/><text x="2" y="${Y(v)+4}" fill="#8b93a7" font-size="11">${v}x</text>`}
+ series.forEach(s=>{h+=`<path d="${s.v.map((v,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1)).join("")}" fill="none" stroke="${s.c}" stroke-width="${s.w||1.6}"/>`});
+ const d=D.assets[cur].dates;h+=`<text x="${pl}" y="${H-3}" fill="#8b93a7" font-size="11">${d[0]}</text><text x="${W-pr}" y="${H-3}" text-anchor="end" fill="#8b93a7" font-size="11">${d[d.length-1]}</text>`;
+ const sp=D.assets[cur].periods.oos[0],si=d.findIndex(x=>x>=sp);if(si>0)h+=`<line x1="${X(si)}" x2="${X(si)}" y1="${pt}" y2="${H-pb}" stroke="#475569" stroke-dasharray="4 4"/><text x="${X(si)+4}" y="${pt+10}" fill="#64748b" font-size="10">out-of-sample →</text>`;
+ svg.innerHTML=h}
+function dd(eq){let p=0;return eq.map(v=>{p=Math.max(p,v);return v/p-1})}
+function draw(){
+ const A=D.assets[cur];[...$("tabs").children].forEach(b=>b.classList.toggle("on",b.dataset.k===cur));
+ $("periods").textContent=`Período total ${A.periods.all[0]} → ${A.periods.all[1]} · in-sample até ${A.periods.is[1]} · out-of-sample desde ${A.periods.oos[0]}`;
+ const names=Object.keys(A.strategies);
+ $("legend").innerHTML=names.map(n=>`<span data-n="${n}" class="${off.has(n)?"off":""}"><i style="background:${COL[n]}"></i>${n}</span>`).join("");
+ $("legend").onclick=e=>{const n=e.target.closest("span")?.dataset.n;if(n){off.has(n)?off.delete(n):off.add(n);draw()}};
+ const vis=names.filter(n=>!off.has(n));
+ chart($("eqc"),300,vis.map(n=>({v:A.strategies[n].eq,c:COL[n],w:n==="Buy & Hold"?2.4:1.6})),true,v=>v.toFixed(1)+"x",v=>v.toFixed(2)+"x");
+ chart($("ddc"),150,vis.map(n=>({v:dd(A.strategies[n].eq),c:COL[n],w:1.2})),false,v=>"0%",v=>(v*100).toFixed(0)+"%");
+ const m=(x,k)=>x?x[k]:null,bh=A.strategies["Buy & Hold"];
+ let t=`<tr><th rowspan=2>Estratégia</th><th colspan=4>Período total</th><th colspan=2>In-sample</th><th colspan=3>Out-of-sample</th><th rowspan=2>Veredicto</th></tr><tr><th>CAGR</th><th>Sharpe</th><th>Max DD</th><th>Exposição</th><th>Sharpe</th><th>Max DD</th><th>CAGR</th><th>Sharpe</th><th>Max DD</th></tr>`;
+ names.forEach(n=>{const s=A.strategies[n],v=A.verdicts[n];
+  t+=`<tr><td><span style="color:${COL[n]}">●</span> <b>${n}</b><div class="why">${s.desc}${n==="Buy & Hold"?"":` · ${s.all.trades} entradas`}</div></td>
+  <td class="${s.all.cagr>=0?"pos":"neg"}">${P(s.all.cagr)}</td><td>${s.all.sharpe.toFixed(2)}</td><td class="neg">${P(s.all.maxdd)}</td><td>${P(s.all.exposure)}</td>
+  <td>${s.is_.sharpe.toFixed(2)}</td><td class="neg">${P(s.is_.maxdd)}</td><td class="${s.oos.cagr>=0?"pos":"neg"}">${P(s.oos.cagr)}</td><td>${s.oos.sharpe.toFixed(2)}</td><td class="neg">${P(s.oos.maxdd)}</td>
+  <td style="text-align:left">${v?`<span class="pill ${v.ok?"g":"r"}">${v.ok?"APROVADA":"REJEITADA"}</span><div class="why">${v.why.join("; ")}</div>`:"referência"}</td></tr>`});
+ $("tbl").innerHTML=t+`<tr><td colspan=11 class="why" style="padding-top:8px">DCA de $100/mês no mesmo período: investido $${A.dca.invested.toFixed(0)} → $${A.dca.value.toFixed(0)} (${A.dca.mult.toFixed(2)}x do investido).</td></tr>`;
+ $("sens").innerHTML=`<tr><th>SMA N</th><th>Sharpe tot.</th><th>Max DD</th><th>Sharpe IS</th><th>Sharpe OOS</th></tr>`+A.sens.map(x=>`<tr><td>${x.n}</td><td>${x.all.sharpe.toFixed(2)}</td><td class="neg">${P(x.all.maxdd)}</td><td>${x.is_.sharpe.toFixed(2)}</td><td class="${x.oos.sharpe>=bh.oos.sharpe?"pos":"neg"}">${x.oos.sharpe.toFixed(2)}</td></tr>`).join("")+
+  `<tr><td colspan=5 class="why">Buy&amp;Hold: Sharpe total ${bh.all.sharpe.toFixed(2)}, OOS ${bh.oos.sharpe.toFixed(2)}. Verde = bate o B&amp;H fora da amostra.</td></tr>`;
+ $("wf").innerHTML=`Walk-forward: melhor N no in-sample = <b>${A.walkforward.best_n}</b> → Sharpe OOS <b>${A.walkforward.oos.sharpe.toFixed(2)}</b> (B&amp;H ${bh.oos.sharpe.toFixed(2)}), Max DD OOS ${P(A.walkforward.oos.maxdd)} (B&amp;H ${P(bh.oos.maxdd)}).`;
+}
+$("yl").innerHTML=`<tr><th>Protocolo</th><th>Rede</th><th>Ativo</th><th>TVL</th><th>APY base</th></tr>`+D.yields.map(y=>`<tr><td>${y.project}</td><td>${y.chain}</td><td>${y.symbol}</td><td>$${(y.tvl/1e6).toFixed(0)}M</td><td class="pos">${y.apy_base.toFixed(1)}%</td></tr>`).join("");
+draw();
+</script></body></html>
